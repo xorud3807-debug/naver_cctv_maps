@@ -33,15 +33,12 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# 3. 네이버 지도 로드 (static 정식 URL 우선, 없을 시 직접 렌더링)
+# 3. 네이버 지도 HTML 직접 렌더링 (경고 및 멈춤 없는 안전한 방식)
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-static_html = os.path.join(CURRENT_DIR, "static", "naver_cctv_map.html")
-root_html = os.path.join(CURRENT_DIR, "naver_cctv_map.html")
+html_path = os.path.join(CURRENT_DIR, "naver_cctv_map.html")
 
-if os.path.exists(static_html):
-    components.iframe("/app/static/naver_cctv_map.html", height=1000, scrolling=False)
-elif os.path.exists(root_html):
-    with open(root_html, "r", encoding="utf-8") as f:
+if os.path.exists(html_path):
+    with open(html_path, "r", encoding="utf-8") as f:
         html_code = f.read()
     components.html(html_code, height=1000, scrolling=False)
 else:
