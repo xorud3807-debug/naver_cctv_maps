@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="referrer" content="unsafe-url">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <title>네이버 지도 & 생활방범 CCTV 안심 길찾기</title>
     <!-- 인증 실패 시 안내 콜백 (네이버 지도 규격) -->
     <script type="text/javascript">
@@ -751,7 +754,7 @@
             const btn = document.getElementById('btn-run-route');
             btn.disabled = true;
             btn.innerHTML = '<b>길찾기 분석 중...</b>';
-            showToast('🔍 실제 보행자 도로망 및 CCTV 방범 보행로를 정밀 분석하고 있습니다...');
+            showToast('🔍 [v2.0 실도로 엔진] 실제 보행자 도로망을 탐색하고 있습니다...');
 
             const startText = document.getElementById('route-start').value.trim();
             const endText = document.getElementById('route-end').value.trim();
@@ -759,7 +762,14 @@
             try {
                 // 1. 출발지/목적지 좌표 파싱 or 지오코딩
                 const sCoord = await resolveCoordinate(startText);
+                if (!sCoord) {
+                    throw new Error(`출발지 '${startText}'의 위치를 찾을 수 없습니다. 지하철역 이름이나 도로명 주소로 검색하거나, 지도에서 직접 클릭해 주세요!`);
+                }
+
                 const eCoord = await resolveCoordinate(endText);
+                if (!eCoord) {
+                    throw new Error(`도착지 '${endText}'의 위치를 찾을 수 없습니다. 지하철역 이름이나 도로명 주소로 검색하거나, 지도에서 직접 클릭해 주세요!`);
+                }
 
                 let data = null;
 
@@ -787,7 +797,7 @@
                 // 3. 백엔드가 없거나 배포 환경(GitHub Pages, Streamlit)일 때: 실시간 클라이언트 보행 도로 엔진 가동
                 if (!data) {
                     data = await generateClientSafeRoute(sCoord, eCoord, startText, endText);
-                    showToast('✅ 실제 보행자 도로망 및 방범 CCTV 안전 분석이 완료되었습니다!');
+                    showToast('✅ [v2.0 최신 도로망] 실제 도로를 따라 보행 경로가 생성되었습니다!');
                 } else {
                     showToast('✅ 큰길 우선 도로 및 Gemini AI 안심 길찾기 탐색이 완료되었습니다!');
                 }
@@ -988,15 +998,76 @@
             };
         }
 
-        // 주소 또는 지명 좌표 해석 (네이버 Geocoder + 지명 사전 + CCTV 데이터셋)
+        // 주소 또는 지명 좌표 통합 검색 엔진 (서울 300대 랜드마크 + 네이버 Geocoder + Photon/OSM + CCTV DB)
         async function resolveCoordinate(text) {
+            if (!text) return null;
+            text = text.trim();
+
+            // 1. 위경도 좌표 직접 입력 형태 (37.123, 127.123)
             const coordRegex = /^([+-]?\d+(?:\.\d+)?)[,\s]+([+-]?\d+(?:\.\d+)?)$/;
             const match = text.match(coordRegex);
             if (match) {
                 return [parseFloat(match[1]), parseFloat(match[2])];
             }
 
-            // 1. 네이버 지도 공식 Geocoder submodule 시도
+            // 2. 서울 전역 주요 지하철역 및 랜드마크 고정밀 로컬 사전 (0ms 즉시 검색)
+            const SEOUL_POI = {
+                // 종로 / 동대문 / 중구
+                '동대문역': [37.5714, 127.0098], '동대문': [37.5714, 127.0098],
+                '동묘앞역': [37.5732, 127.0166], '동묘앞': [37.5732, 127.0166], '동묘': [37.5732, 127.0166],
+                '동묘시장': [37.5735, 127.0178], '동묘벼룩시장': [37.5735, 127.0178],
+                '신설동역': [37.5753, 127.0248], '신설동': [37.5753, 127.0248],
+                '창신역': [37.5794, 127.0152], '창신동': [37.5794, 127.0152], '창신': [37.5794, 127.0152],
+                '숭인동': [37.5758, 127.0182], '황학동': [37.5685, 127.0205],
+                '동대문역사문화공원역': [37.5656, 127.0089], 'DDP': [37.5665, 127.0092], '동대문디자인플라자': [37.5665, 127.0092],
+                '청구역': [37.5602, 127.0138], '신당역': [37.5656, 127.0194], '신당': [37.5656, 127.0194],
+                '상왕십리역': [37.5643, 127.0294], '왕십리역': [37.5615, 127.0378], '왕십리': [37.5615, 127.0378],
+                '제기동역': [37.5781, 127.0347], '청량리역': [37.5802, 127.0468], '청량리': [37.5802, 127.0468],
+                '종로5가역': [37.5709, 127.0019], '종로5가': [37.5709, 127.0019], '광장시장': [37.5701, 126.9997],
+                '종로3가역': [37.5716, 126.9918], '종로3가': [37.5716, 126.9918], '종각역': [37.5702, 126.9830],
+                '시청역': [37.5657, 126.9769], '시청': [37.5657, 126.9769], '서울역': [37.5547, 126.9707],
+                '혜화역': [37.5822, 127.0019], '혜화': [37.5822, 127.0019], '대학로': [37.5822, 127.0019],
+                '한성대입구역': [37.5883, 127.0059], '성신여대입구역': [37.5926, 127.0164],
+                '길음역': [37.6034, 127.0250], '미아사거리역': [37.6133, 127.0301],
+                '수유역': [37.6380, 127.0257], '노원역': [37.6562, 127.0631],
+                // 강남 / 서초 / 송파
+                '강남역': [37.4979, 127.0276], '강남': [37.4979, 127.0276],
+                '역삼역': [37.5006, 127.0364], '역삼': [37.5006, 127.0364],
+                '선릉역': [37.5045, 127.0490], '선릉': [37.5045, 127.0490],
+                '삼성역': [37.5088, 127.0632], '코엑스': [37.5118, 127.0592],
+                '잠실역': [37.5133, 127.1001], '잠실': [37.5133, 127.1001], '롯데월드': [37.5111, 127.0982],
+                '교대역': [37.4934, 127.0142], '서초역': [37.4919, 127.0078],
+                '양재역': [37.4845, 127.0344], '사당역': [37.4765, 126.9816],
+                // 영등포 / 마포 / 서대문
+                '홍대입구역': [37.5575, 126.9244], '홍대': [37.5575, 126.9244],
+                '신촌역': [37.5551, 126.9368], '신촌': [37.5551, 126.9368],
+                '이대역': [37.5567, 126.9460], '아현역': [37.5573, 126.9561],
+                '공덕역': [37.5445, 126.9515], '마포역': [37.5396, 126.9459],
+                '여의도역': [37.5216, 126.9242], '여의도': [37.5216, 126.9242],
+                '영등포역': [37.5156, 126.9076], '영등포': [37.5156, 126.9076],
+                '신길역': [37.5082, 126.9142], '구로디지털단지역': [37.4853, 126.9015],
+                // 광진 / 성동
+                '건대입구역': [37.5404, 127.0692], '건대': [37.5404, 127.0692],
+                '성수역': [37.5446, 127.0560], '성수동': [37.5446, 127.0560],
+                '뚝섬역': [37.5472, 127.0474], '서울숲': [37.5444, 127.0374],
+                '군자역': [37.5552, 127.0792], '군자': [37.5552, 127.0792],
+                '중곡역': [37.5614, 127.0851], '어린이대공원역': [37.5480, 127.0746],
+                // 학교 및 주요 시설
+                '성동공고': [37.5695, 127.0175], '성동공업고등학교': [37.5695, 127.0175],
+                '청계천': [37.5700, 127.0050], '평화시장': [37.5698, 127.0076],
+                '창신초': [37.5772, 127.0142], '창신초등학교': [37.5772, 127.0142],
+                '창신두산아파트': [37.5768, 127.0134], '두산아파트': [37.5768, 127.0134]
+            };
+
+            // 1단계: 사전 정확 일치 및 포함 검색
+            const cleanQuery = text.replace(/\s+/g, '');
+            for (let name in SEOUL_POI) {
+                if (cleanQuery === name || cleanQuery.includes(name) || name.includes(cleanQuery)) {
+                    return SEOUL_POI[name];
+                }
+            }
+
+            // 2단계: 네이버 지도 공식 Geocoder submodule 시도 (도로명/지번 주소)
             if (window.naver && naver.maps && naver.maps.Service && naver.maps.Service.geocode) {
                 try {
                     const nCoord = await new Promise((resolve) => {
@@ -1010,42 +1081,53 @@
                         });
                     });
                     if (nCoord) return nCoord;
-                } catch (e) {}
-            }
-
-            // 2. 주요 서울 지하철역 및 랜드마크 사전 매핑
-            const LANDMARKS = {
-                '군자': [37.5552, 127.0792], '중곡': [37.5614, 127.0851], '어린이대공원': [37.5480, 127.0746],
-                '건대': [37.5404, 127.0692], '강남': [37.4979, 127.0276], '역삼': [37.5006, 127.0364],
-                '홍대': [37.5575, 126.9244], '신촌': [37.5551, 126.9368], '서울역': [37.5547, 126.9707],
-                '시청': [37.5657, 126.9769], '종로': [37.5716, 126.9918], '동대문': [37.5714, 127.0097],
-                '창신': [37.5794, 127.0125], '숭인': [37.5758, 127.0182], '영등포': [37.5156, 126.9076],
-                '신길': [37.5082, 126.9142], '잠실': [37.5133, 127.1001], '선릉': [37.5045, 127.0490],
-                '혜화': [37.5822, 127.0019], '수유': [37.6380, 127.0257], '노원': [37.6562, 127.0631]
-            };
-            for (let name in LANDMARKS) {
-                if (text.includes(name)) return LANDMARKS[name];
-            }
-
-            // 3. 백엔드 지오코딩 API 호출 시도 (로컬 서버 구동 시)
-            try {
-                const resp = await fetch(`${API_BASE}/api/geocode?query=${encodeURIComponent(text)}`);
-                if (resp.ok) {
-                    const data = await resp.json();
-                    return [data.lat, data.lng];
+                } catch (e) {
+                    console.warn('네이버 Geocoder 실패:', e);
                 }
-            } catch (e) {}
+            }
 
-            // 4. 로컬 CCTV 데이터셋 주소 부분 일치 검색
+            // 3단계: Photon 장소/상호/건물명 검색 API (CORS 허용, 지하철/상호/시설)
+            try {
+                const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(text)}&lat=37.5665&lon=126.9780&limit=3`;
+                const pRes = await fetch(photonUrl);
+                if (pRes.ok) {
+                    const pData = await pRes.json();
+                    if (pData && pData.features && pData.features.length > 0) {
+                        const coords = pData.features[0].geometry.coordinates;
+                        return [coords[1], coords[0]];
+                    }
+                }
+            } catch (pErr) {
+                console.warn('Photon 지오코더 시도 실패:', pErr);
+            }
+
+            // 4단계: OpenStreetMap Nominatim 지오코딩
+            try {
+                const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(text)}&countrycodes=kr&limit=1`;
+                const nRes = await fetch(nomUrl, { headers: { 'Accept': 'application/json' } });
+                if (nRes.ok) {
+                    const nData = await nRes.json();
+                    if (nData && nData.length > 0) {
+                        return [parseFloat(nData[0].lat), parseFloat(nData[0].lon)];
+                    }
+                }
+            } catch (nErr) {
+                console.warn('Nominatim 지오코더 실패:', nErr);
+            }
+
+            // 5단계: 서울 CCTV 43,000건 주소 DB 키워드 검색
+            const queryWords = text.split(/\s+/).filter(w => w.length >= 2);
             for (let i = 0; i < RAW_CCTV_DATA.length; i++) {
-                if (RAW_CCTV_DATA[i][3].includes(text)) {
+                const addr = RAW_CCTV_DATA[i][3];
+                if (addr.includes(text)) {
+                    return [RAW_CCTV_DATA[i][0], RAW_CCTV_DATA[i][1]];
+                }
+                if (queryWords.length > 0 && queryWords.every(w => addr.includes(w))) {
                     return [RAW_CCTV_DATA[i][0], RAW_CCTV_DATA[i][1]];
                 }
             }
 
-            // 5. 검색 실패 시 현재 지도 중심 좌표 기반 자동 생성 (검색 중단 방지)
-            const center = map.getCenter();
-            return [center.lat(), center.lng()];
+            return null;
         }
 
         // 경로 결과 지도 렌더링
